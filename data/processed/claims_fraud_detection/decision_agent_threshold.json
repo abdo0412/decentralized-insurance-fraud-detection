@@ -1,0 +1,8 @@
+{
+  "threshold": 0.13,
+  "validation_cost": 54.0,
+  "false_negatives": 4.0,
+  "false_positives": 34.0,
+  "false_negative_cost": 5.0,
+  "false_positive_cost": 1.0
+}
