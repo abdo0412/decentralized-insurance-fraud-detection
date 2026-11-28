@@ -1,78 +1,162 @@
 # Project 7 — Decentralized Insurance Fraud Detection
 
-Multi-agent system that audits car insurance claims using collision photos (**Vision Agent**), written claim reports (**Text Agent**), and structured claim fields (**Tabular / Decision Agent**) to decide whether to **validate** a claim or send it to a **human audit**.
+A decentralized multi-agent system that audits automobile insurance claims across three modalities — **collision photographs** (*Vision Agent*), **written claim narratives** (*Text Agent*), and **structured policy/claim metadata** (*Tabular Agent*) — before fusing out-of-sample specialist signals inside a cost-sensitive **Decision Agent** (`validate` vs. `audit`).
 
-## Repository Layout
+## Team & Ownership
+
+| Module | Specialist Agent / Scope | Owner |
+| :--- | :--- | :--- |
+| **Part A** | **Vision Agent** (ResNet50 & 4-Fold EfficientNet-V2-S Transfer Learning, Flip TTA, Grad-CAM) | **Bengriche Abdellah** |
+| **Part B** | **Text Agent** (TF-IDF + Multinomial Naive Bayes Baseline & Fine-Tuned DistilBERT) | **Oudjidane Melyssa** |
+| **Part C** | **Tabular & Decision Agents** (Leak-Free Claim Linking, Random Forest Meta-Classifier, SHAP & Cost Thresholding) | **Brahmia Islam** |
+
+---
+
+## Decentralized Architecture & Message Contract
 
 ```text
-fraud-detection/
-├── README.md
-├── requirements.txt
-├── data/
-│   ├── raw/                  # Raw Kaggle datasets (not committed)
-│   └── processed/            # Leak-free splits, held-out image pool, OOF predictions
-├── models/                   # Saved checkpoints (vision_resnet50_v1.pt, etc.)
-├── notebooks/                # Exploration and Colab/Kaggle GPU training notebooks
-├── scripts/
-│   ├── prepare_vision_data.py  # Step 1 (Part A): Disjoint split (CNN pool vs Held-out pool)
-│   ├── train_vision_cnn.py     # Step 2 (Part A): Two-stage CNN transfer learning + eval
-│   └── predict_held_out.py     # Step 3 (Part A): Batch inference on linked claims for Person C
-├── agents/
-│   ├── base.py               # Shared JSON message envelope & severity mappings
-│   ├── vision_agent.py       # Part A: ResNet50 / MobileNetV3 severity classifier
-│   ├── text_agent.py         # Part B: Naive Bayes & DistilBERT narrative scorer
-│   ├── tabular_agent.py      # Part C: Tabular risk scorer
-│   └── decision_agent.py     # Part C: Random Forest meta-classifier + cost threshold
-├── orchestrator/
-│   └── coordinator.py        # Routes claim to specialist agents & Decision Agent
-├── explain/
-│   └── gradcam.py            # Part A: Grad-CAM heatmap generator for CNN explainability
-├── app/
-│   └── streamlit_app.py      # Interactive demo application
-├── tests/
-│   └── test_vision_agent.py  # Unit tests for message contract & Vision Agent
-└── report/
-    └── figures/              # Confusion matrices, Grad-CAM grids, SHAP plots
+                ┌──────────────────────────┐
+                │   Incoming Claim Input   │
+                │  Photo + Report + Fields │
+                └────────────┬─────────────┘
+         ┌───────────────────┼───────────────────┐
+         ▼                   ▼                   ▼
+┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
+│  Vision Agent   │ │   Text Agent    │ │  Tabular Agent  │
+│ ResNet50 + CAM  │ │   DistilBERT    │ │  Random Forest  │
+└────────┬────────┘ └────────┬────────┘ └────────┬────────┘
+         │ JSON              │ JSON              │ JSON
+         └───────────────────┼───────────────────┘
+                             ▼
+                ┌──────────────────────────┐
+                │      Decision Agent      │
+                │  RF Fusion + Cost Cutoff │
+                │   + SHAP / Factor Reason │
+                └────────────┬─────────────┘
+                             ▼
+                  [ VALIDATE  |  AUDIT ]
 ```
 
-## Quickstart — Part A (Vision Agent)
+Every specialist agent is self-contained and communicates exclusively via the standardized `AgentMessage` JSON envelope (`agents/base.py`):
+
+```json
+{
+  "claim_id": "C-0412",
+  "agent": "vision | text | tabular | decision",
+  "output": {},
+  "confidence": 0.92,
+  "model_version": "resnet50-v1"
+}
+```
+
+---
+
+## Repository Structure
+
+```text
+decentralized-insurance-fraud-detection/
+├── README.md
+├── requirements.txt
+├── agents/
+│   ├── base.py                         # Shared AgentMessage schema & severity-mismatch math
+│   ├── vision_agent.py                 # Part A: ResNet50 / EfficientNet-V2-S + Flip TTA + Grad-CAM
+│   ├── text_agent.py                   # Part B: Fine-tuned DistilBERT + attention explainability
+│   ├── tabular_agent.py                # Part C: Structured-claim Random Forest pipeline
+│   └── decision_agent.py               # Part C: Meta-classifier + cost-optimal threshold + SHAP
+├── orchestrator/
+│   └── coordinator.py                  # Concurrent multi-agent dispatcher (ThreadPoolExecutor)
+├── explain/
+│   └── gradcam.py                      # Part A: Single-model & ensemble Grad-CAM overlays
+├── app/
+│   ├── streamlit_app.py                # Interactive multi-agent audit dashboard
+│   └── demo_assets/                    # Held-out collision photos for 3 canonical demo claims
+├── models/
+│   ├── tabular_agent.joblib            # Trained Part C TabularAgent (tracked in Git)
+│   ├── decision_agent.joblib           # Trained Part C DecisionAgent (tracked in Git)
+│   ├── vision_resnet50_v1.pt           # Part A Champion CNN checkpoint (~90 MB, via Google Drive)
+│   └── distilbert_insurance_fraud/     # Part B Fine-tuned DistilBERT (~255 MB, via Google Drive)
+├── notebooks/
+│   ├── 01_vision_cnn_training.ipynb    # Part A GPU training & evaluation notebook
+│   └── text/
+│       ├── 01_dataset_analysis_preparation.ipynb
+│       ├── 02_text_transformation.ipynb
+│       ├── 03_data_splitting.ipynb
+│       ├── 04_tfidf_naive_bayes.ipynb
+│       ├── 05_distilbert.ipynb
+│       └── 06_generate_text_predictions.ipynb
+├── scripts/
+│   ├── prepare_vision_data.py          # Part A: Stratified leak-free split (70% CNN / 30% Held-out)
+│   ├── train_vision_cnn.py             # Part A: Two-stage CNN transfer learning & evaluation
+│   ├── predict_held_out.py             # Part A: Batch inference on held-out / linked claims
+│   ├── prepare_claim_data.py           # Part C: Clean & split structured insurance claims
+│   ├── build_vision_photo_pool_manifest.py
+│   ├── link_claims_to_photos.py        # Part C: Leak-free attachment of held-out photos to claims
+│   ├── train_tabular_agent.py          # Part C: Fit & evaluate TabularAgent
+│   ├── prepare_decision_agent_data.py  # Part C: Assemble OOF specialist predictions + mismatch features
+│   └── train_decision_agent.py         # Part C: Fit DecisionAgent & calibrate FN/FP cost threshold
+├── report/
+│   ├── part_a_vision_section.md        # Detailed Part A report write-up
+│   └── figures/                        # Confusion matrices, Grad-CAM grids, ROC & PR curves
+└── tests/
+    ├── test_vision_agent.py            # Part A contract & Grad-CAM tests
+    ├── test_text_agent.py              # Part B contract, threshold & explainability tests
+    └── test_end_to_end_pipeline.py     # Part C & full ClaimCoordinator integration tests
+```
+
+---
+
+## Quickstart
 
 ### 1. Install Dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. Prepare Leak-Free Image Splits (Day 1)
-Download the Kaggle **Vehicle Damage Image Dataset** into `data/raw/vehicle_damage/` (organized with severity subfolders such as `01-minor`, `02-moderate`, `03-severe`, or `minor`, `moderate`, `severe`), then run:
+### 2. Model Checkpoints
+- **Included in repository:** `models/tabular_agent.joblib` and `models/decision_agent.joblib`.
+- **Large deep-learning checkpoints (exceeding GitHub's file-size threshold):** Place the shared Google Drive checkpoints into `models/`:
+  - `models/vision_resnet50_v1.pt` (Part A ResNet50 champion)
+  - `models/distilbert_insurance_fraud/` (Part B fine-tuned DistilBERT directory)
+- *Note:* All agents implement deterministic fallbacks so unit tests and the UI remain runnable before downloading large `.pt` / Transformer weights.
 
-```bash
-python scripts/prepare_vision_data.py --raw-dir data/raw/vehicle_damage --output-dir data/processed
-```
-This creates:
-- `data/processed/held_out_images.csv` (30% of images — **hand this file to Person C** for linking to claims; never used to train the CNN).
-- `data/processed/cnn_splits/train.csv`, `val.csv`, `test.csv` (70% of images — used exclusively for CNN training and evaluation).
-
-### 3. Train & Evaluate the CNN (Day 2–3)
-```bash
-python scripts/train_vision_cnn.py \
-    --splits-dir data/processed/cnn_splits \
-    --backbone resnet50 \
-    --epochs-warmup 5 \
-    --epochs-finetune 10 \
-    --batch-size 32
-```
-Saves the best checkpoint to `models/vision_resnet50_v1.pt` and outputs test metrics + confusion matrix + Grad-CAM examples to `report/figures/`.
-
-### 4. Generate Predictions on Linked Claims for Person C (Day 4)
-Once Person C provides `data/processed/linked_claims.csv` (`claim_id,image_path,declared_severity`), run:
-```bash
-python scripts/predict_held_out.py \
-    --claims-csv data/processed/linked_claims.csv \
-    --weights models/vision_resnet50_v1.pt \
-    --output-csv data/processed/vision_predictions.csv
-```
-
-### 5. Run the Demo App
+### 3. Launch the Interactive Streamlit Demo
 ```bash
 streamlit run app/streamlit_app.py
+```
+Explore the three pre-configured audit scenarios (**Clearly Honest**, **Clearly Fraudulent**, **Borderline**) or upload a custom collision photo, adjust claim metadata, and inspect Grad-CAM heatmaps, token cues, SHAP/feature attributions, and the cost-sensitive audit threshold in real time.
+
+### 4. Run the Automated Test Suite
+```bash
+pytest -q
+```
+
+---
+
+## Reproducing Training Pipelines
+
+### Part A — Vision Agent
+```bash
+# 1. Leak-free two-pool split (70% CNN dev pool vs. 30% held-out claims pool)
+python scripts/prepare_vision_data.py --raw-dir data/raw/vehicle_damage --output-dir data/processed
+
+# 2. Two-stage transfer learning & test evaluation
+python scripts/train_vision_cnn.py --splits-dir data/processed/cnn_splits --backbone resnet50 --epochs-warmup 5 --epochs-finetune 12
+
+# 3. Export held-out photo predictions for Part C
+python scripts/predict_held_out.py --claims-csv data/processed/held_out_images.csv --weights models/vision_resnet50_v1.pt --output-csv data/processed/vision_predictions.csv
+```
+
+### Part B — Text Agent
+Run `notebooks/text/01_dataset_analysis_preparation.ipynb` through `06_generate_text_predictions.ipynb` sequentially to reproduce preprocessing, TF-IDF + Multinomial Naive Bayes baseline evaluation, DistilBERT fine-tuning (`max_length=128`, validation-tuned threshold `0.46`), and out-of-sample narrative scoring.
+
+### Part C — Tabular & Decision Agents
+```bash
+# 1. Prepare structured claim splits & link held-out collision photos without leakage
+python scripts/prepare_claim_data.py
+python scripts/link_claims_to_photos.py
+
+# 2. Train TabularAgent, assemble specialist OOF features, and train DecisionAgent
+python scripts/train_tabular_agent.py
+python scripts/prepare_decision_agent_data.py
+python scripts/train_decision_agent.py
 ```

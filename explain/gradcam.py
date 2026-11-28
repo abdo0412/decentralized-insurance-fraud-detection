@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-import matplotlib.cm as cm
+import matplotlib
 import numpy as np
 from PIL import Image
 import torch
@@ -177,7 +177,7 @@ def overlay_heatmap_on_image(
     else:
         heatmap_resized = heatmap
 
-    cmap = cm.get_cmap(colormap)
+    cmap = matplotlib.colormaps[colormap]
     colored_heatmap = cmap(heatmap_resized)[:, :, :3]
     img_np = np.asarray(rgb_img, dtype=np.float32) / 255.0
 

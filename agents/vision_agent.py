@@ -30,17 +30,30 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
 
-def resolve_default_weights_path(models_dir: str | Path = "models") -> Path | None:
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def resolve_default_weights_path(models_dir: str | Path | None = None) -> Path | None:
     """Locate the strongest available trained Vision checkpoint (Champion: ResNet50 v1)."""
-    base = Path(models_dir)
-    candidates = [
-        base / "vision_resnet50_v1.pt",
-        base / "vision_efficientnet_v2_s.pt",
-        base / "vision_mobilenet_v3_large_v1.pt",
-    ]
-    for p in candidates:
-        if p.exists():
-            return p
+    search_dirs: List[Path] = []
+    if models_dir is not None:
+        search_dirs.append(Path(models_dir))
+    else:
+        search_dirs.append(Path("models"))
+    repo_models = PROJECT_ROOT / "models"
+    if repo_models not in search_dirs:
+        search_dirs.append(repo_models)
+
+    checkpoint_names = (
+        "vision_resnet50_v1.pt",
+        "vision_efficientnet_v2_s.pt",
+        "vision_mobilenet_v3_large_v1.pt",
+    )
+    for base in search_dirs:
+        for name in checkpoint_names:
+            candidate = base / name
+            if candidate.exists():
+                return candidate
     return None
 
 

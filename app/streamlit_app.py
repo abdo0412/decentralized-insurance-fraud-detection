@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -88,7 +88,8 @@ PREPARED_CASES: Dict[str, Dict[str, Any]] = {
 
 
 @st.cache_resource
-def load_coordinator() -> ClaimCoordinator:
+def load_coordinator() -> Tuple[ClaimCoordinator, float]:
+    from agents.text_agent import TextAgent
     from agents.vision_agent import VisionAgent, resolve_default_weights_path
 
     weights_path = resolve_default_weights_path(ROOT_DIR / "models")
@@ -97,22 +98,26 @@ def load_coordinator() -> ClaimCoordinator:
         backbone_name="efficientnet_v2_s",
         pretrained_fallback=False,
     )
+    text_agent = TextAgent(model_path=ROOT_DIR / "models" / "distilbert_insurance_fraud")
     tabular_path = ROOT_DIR / "models" / "tabular_agent.joblib"
     decision_path = ROOT_DIR / "models" / "decision_agent.joblib"
     tabular_agent = TabularAgent.load(tabular_path) if tabular_path.exists() else TabularAgent()
     decision_agent = DecisionAgent.load(decision_path) if decision_path.exists() else DecisionAgent()
-    return ClaimCoordinator(
+    default_threshold = float(decision_agent.audit_threshold)
+    coordinator = ClaimCoordinator(
         vision_agent=vision_agent,
+        text_agent=text_agent,
         tabular_agent=tabular_agent,
         decision_agent=decision_agent,
     )
+    return coordinator, default_threshold
 
 
 def main() -> None:
     st.set_page_config(page_title="Project 7 — Decentralized Fraud Detection", layout="wide")
     st.title("Decentralized Insurance Fraud Detection — Multi-Agent Audit")
 
-    coordinator = load_coordinator()
+    coordinator, default_threshold = load_coordinator()
 
     with st.sidebar:
         st.header("1. Load Prepared Case")
@@ -140,7 +145,8 @@ def main() -> None:
             ["YES", "NO", "?"],
             index=["YES", "NO", "?"].index(preset["police_report_available"]),
         )
-        threshold = st.slider("Decision Audit Threshold", 0.10, 0.90, 0.45, 0.05)
+        slider_default = float(np.clip(round(default_threshold, 2), 0.10, 0.90))
+        threshold = st.slider("Decision Audit Threshold", 0.10, 0.90, slider_default, 0.01)
         coordinator.decision_agent.audit_threshold = threshold
 
     col_input_img, col_input_txt = st.columns([1, 1])
@@ -199,6 +205,13 @@ def main() -> None:
 
     with c2:
         st.markdown("#### Text Agent (NB / DistilBERT)")
+        token_weights = coordinator.text_agent.explain(narrative)
+        if token_weights:
+            top_items = list(token_weights.items())[:5]
+            st.caption(
+                "Top narrative signals: "
+                + ", ".join(f"`{tok}` ({w:.2f})" for tok, w in top_items)
+            )
         st.json(results["text"])
 
     with c3:

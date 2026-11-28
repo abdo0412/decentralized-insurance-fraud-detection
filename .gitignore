@@ -8,12 +8,15 @@ data/processed/*
 !data/processed/cnn_splits/
 !data/processed/cnn_splits/*.csv
 
-# Saved model weights
+# Saved model weights (track lightweight sklearn joblib models; ignore heavy DL weights)
 models/*.pt
 models/*.pth
 models/*.pkl
 models/*.joblib
+models/distilbert_insurance_fraud/
 !models/.gitkeep
+!models/tabular_agent.joblib
+!models/decision_agent.joblib
 
 # Python cache & virtual environments
 __pycache__/

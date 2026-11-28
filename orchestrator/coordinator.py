@@ -8,6 +8,7 @@ Decision Agent.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, Dict
 
 from PIL import Image
@@ -16,6 +17,22 @@ from agents.decision_agent import DecisionAgent
 from agents.tabular_agent import TabularAgent
 from agents.text_agent import TextAgent
 from agents.vision_agent import VisionAgent
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_default_tabular_agent() -> TabularAgent:
+    default_path = PROJECT_ROOT / "models" / "tabular_agent.joblib"
+    if default_path.exists():
+        return TabularAgent.load(default_path)
+    return TabularAgent()
+
+
+def _load_default_decision_agent() -> DecisionAgent:
+    default_path = PROJECT_ROOT / "models" / "decision_agent.joblib"
+    if default_path.exists():
+        return DecisionAgent.load(default_path)
+    return DecisionAgent()
 
 
 class ClaimCoordinator:
@@ -31,14 +48,14 @@ class ClaimCoordinator:
     ) -> None:
         self.vision_agent = vision_agent or VisionAgent()
         self.text_agent = text_agent or TextAgent()
-        self.tabular_agent = tabular_agent or TabularAgent()
-        self.decision_agent = decision_agent or DecisionAgent()
+        self.tabular_agent = tabular_agent or _load_default_tabular_agent()
+        self.decision_agent = decision_agent or _load_default_decision_agent()
         self.parallel_agents = parallel_agents
 
     def audit_claim(
         self,
         claim_id: str,
-        image_input: str | Image.Image,
+        image_input: str | Path | Image.Image,
         narrative: str,
         claim_fields: Dict[str, Any],
     ) -> Dict[str, Dict[str, Any]]:
