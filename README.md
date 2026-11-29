@@ -144,13 +144,22 @@ pytest -q
 ### Part A — Vision Agent
 ```bash
 # 1. Leak-free two-pool split (70% CNN dev pool vs. 30% held-out claims pool)
-python scripts/prepare_vision_data.py --raw-dir data/raw/vehicle_damage --output-dir data/processed
+python scripts/prepare_vision_data.py \
+  --raw-dir data/raw/vehicle_damage \
+  --output-dir data/processed
 
 # 2. Two-stage transfer learning & test evaluation
-python scripts/train_vision_cnn.py --splits-dir data/processed/cnn_splits --backbone resnet50 --epochs-warmup 5 --epochs-finetune 12
+python scripts/train_vision_cnn.py \
+  --splits-dir data/processed/cnn_splits \
+  --backbone resnet50 \
+  --epochs-warmup 5 \
+  --epochs-finetune 12
 
 # 3. Export held-out photo predictions for Part C
-python scripts/predict_held_out.py --claims-csv data/processed/held_out_images.csv --weights models/vision_resnet50_v1.pt --output-csv data/processed/vision_predictions.csv
+python scripts/predict_held_out.py \
+  --claims-csv data/processed/held_out_images.csv \
+  --weights models/vision_resnet50_v1.pt \
+  --output-csv data/processed/vision_predictions.csv
 ```
 
 ### Part B — Text Agent
@@ -158,8 +167,9 @@ Run `notebooks/text/01_dataset_analysis_preparation.ipynb` through `06_generate_
 
 ### Part C — Tabular & Decision Agents
 ```bash
-# 1. Prepare structured claim splits & link held-out collision photos without leakage
+# 1. Prepare structured claim splits & link held-out photos without leakage
 python scripts/prepare_claim_data.py
+python scripts/build_vision_photo_pool_manifest.py
 python scripts/link_claims_to_photos.py
 
 # 2. Train TabularAgent, assemble specialist OOF features, and train DecisionAgent
