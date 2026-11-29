@@ -120,11 +120,11 @@ pip install -r requirements.txt
 ```
 
 ### 2. Model Checkpoints
-- **Included in repository:** `models/tabular_agent.joblib` and `models/decision_agent.joblib`.
-- **Large deep-learning checkpoints (exceeding GitHub's file-size threshold):** Place the shared Google Drive checkpoints into `models/`:
-  - `models/vision_resnet50_v1.pt` (Part A ResNet50 champion)
-  - `models/distilbert_insurance_fraud/` (Part B fine-tuned DistilBERT directory)
-- *Note:* All agents implement deterministic fallbacks so unit tests and the UI remain runnable before downloading large `.pt` / Transformer weights.
+- **Included in repository:** `models/tabular_agent.joblib` (4.1 MB) and `models/decision_agent.joblib` (5.4 MB).
+- **Large deep-learning checkpoints (hosted on Google Drive due to GitHub's 100 MB file-size limit):** Download and place inside `models/`:
+  - **Part A — Vision CNN (`vision_resnet50_v1.pt` / `vision_efficientnet_v2_s.pt`):** [Google Drive — Part A Checkpoints](https://drive.google.com/drive/folders/1egmU2UvX46DgGKTiMwypbHIhUw6-zlfM?usp=sharing)
+  - **Part B — Text DistilBERT (`distilbert_insurance_fraud_adapted/` & Phase-1 checkpoint):** [Google Drive — Part B Checkpoints](https://drive.google.com/drive/folders/1ujxDfZWEDiFRclUGaW810RuTNUSZTaNw?usp=sharing)
+- *Note:* All agents implement deterministic fallbacks so `pytest` and the Streamlit dashboard remain runnable even before downloading the large neural weights.
 
 ### 3. Launch the Interactive Streamlit Demo
 ```bash
