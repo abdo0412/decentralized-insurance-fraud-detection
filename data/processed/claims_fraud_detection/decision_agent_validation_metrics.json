@@ -1,0 +1,43 @@
+{
+  "threshold": 0.13,
+  "recall": 0.8918918918918919,
+  "precision": 0.4925373134328358,
+  "f1": 0.6346153846153846,
+  "pr_auc": 0.6074487279906824,
+  "confusion_matrix": [
+    [
+      79,
+      34
+    ],
+    [
+      4,
+      33
+    ]
+  ],
+  "validation_cost": 54.0,
+  "false_negatives_at_threshold": 4,
+  "false_positives_at_threshold": 34,
+  "false_negative_cost": 5.0,
+  "false_positive_cost": 1.0,
+  "training_rows": 700,
+  "validation_rows": 150,
+  "training_fold_count": 5,
+  "training_fold_sizes": {
+    "0": 140,
+    "1": 140,
+    "2": 140,
+    "3": 140,
+    "4": 140
+  },
+  "cv_scoring": "average_precision",
+  "best_cv_average_precision": 0.6565046640975571,
+  "best_parameters": {
+    "classifier__max_features": 0.7,
+    "classifier__min_samples_leaf": 1,
+    "classifier__n_estimators": 500
+  },
+  "feature_count": 43,
+  "model_version": "rf-decision-cv-v1",
+  "test_set_used": false,
+  "note": "Threshold selected on validation using the configured cost ratio. Specialist scores are precomputed input artifacts; provenance of the Text Agent training data is external to this repository. The claim-to-photo association is a synthetic severity-based assumption."
+}
