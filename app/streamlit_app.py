@@ -98,7 +98,7 @@ def load_coordinator() -> Tuple[ClaimCoordinator, float]:
         backbone_name="efficientnet_v2_s",
         pretrained_fallback=False,
     )
-    text_agent = TextAgent(model_path=ROOT_DIR / "models" / "distilbert_insurance_fraud")
+    text_agent = TextAgent()
     tabular_path = ROOT_DIR / "models" / "tabular_agent.joblib"
     decision_path = ROOT_DIR / "models" / "decision_agent.joblib"
     tabular_agent = TabularAgent.load(tabular_path) if tabular_path.exists() else TabularAgent()

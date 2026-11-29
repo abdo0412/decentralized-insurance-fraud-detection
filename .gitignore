@@ -7,6 +7,8 @@ data/processed/*
 !data/processed/vision_predictions.csv
 !data/processed/cnn_splits/
 !data/processed/cnn_splits/*.csv
+!data/processed/claims_fraud_detection/
+!data/processed/claims_fraud_detection/*
 
 # Saved model weights (track lightweight sklearn joblib models; ignore heavy DL weights)
 models/*.pt
@@ -14,6 +16,7 @@ models/*.pth
 models/*.pkl
 models/*.joblib
 models/distilbert_insurance_fraud/
+models/distilbert_insurance_fraud_adapted/
 !models/.gitkeep
 !models/tabular_agent.joblib
 !models/decision_agent.joblib

@@ -18,7 +18,15 @@ from agents.base import AgentMessage, BaseAgent
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ADAPTED_MODEL_PATH = PROJECT_ROOT / "models" / "distilbert_insurance_fraud_adapted"
 DEFAULT_MODEL_PATH = PROJECT_ROOT / "models" / "distilbert_insurance_fraud"
+
+
+def resolve_default_text_model_path() -> Path:
+    """Prefer Phase-2 adapted DistilBERT checkpoint when present, else Phase-1 path."""
+    if ADAPTED_MODEL_PATH.exists():
+        return ADAPTED_MODEL_PATH
+    return DEFAULT_MODEL_PATH
 
 FINAL_THRESHOLD = 0.46
 MAX_LENGTH = 128
@@ -55,7 +63,9 @@ class TextAgent(BaseAgent):
         threshold: float | None = None,
         allow_fallback: bool = True,
     ) -> None:
-        self.model_path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
+        self.model_path = (
+            Path(model_path) if model_path is not None else resolve_default_text_model_path()
+        )
         self.threshold = self.THRESHOLD if threshold is None else float(threshold)
         self.allow_fallback = allow_fallback
         self.tokenizer = None
@@ -109,7 +119,11 @@ class TextAgent(BaseAgent):
             self.model.to(self.device)
             self.model.eval()
             self.using_fallback = False
-            self.model_version = "distilbert-insurance-fraud-v1"
+            self.model_version = (
+                "distilbert-insurance-fraud-adapted-v1"
+                if "adapted" in self.model_path.name.lower()
+                else "distilbert-insurance-fraud-v1"
+            )
         except Exception as exc:
             self.tokenizer = None
             self.model = None
