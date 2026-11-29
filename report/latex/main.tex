@@ -1,0 +1,142 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.88in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[most]{tcolorbox}
+\usepackage[colorlinks=true,linkcolor=NavyBlue,urlcolor=TealColor,citecolor=NavyBlue]{hyperref}
+
+% Color Palette
+\definecolor{NavyBlue}{HTML}{0F2942}
+\definecolor{TealColor}{HTML}{0D9488}
+\definecolor{AccentBlue}{HTML}{2563EB}
+\definecolor{SlateGray}{HTML}{475569}
+\definecolor{LightBg}{HTML}{F8FAFC}
+\definecolor{TableHeaderBg}{HTML}{E2E8F0}
+\definecolor{AlertBg}{HTML}{FEF2F2}
+\definecolor{AlertBorder}{HTML}{DC2626}
+
+% Graphics Path (resolves relative to report/latex/)
+\graphicspath{{../figures/}}
+
+% Section Styling
+\titleformat{\section}
+  {\Large\bfseries\color{NavyBlue}}{\thesection.}{0.6em}{}[\vspace{2pt}\titlerule]
+\titleformat{\subsection}
+  {\large\bfseries\color{NavyBlue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{SlateGray}}{\thesubsubsection}{0.5em}{}
+
+% Header & Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{SlateGray}\textbf{Project 7} --- Decentralized Insurance Fraud Detection}
+\fancyhead[R]{\small\color{SlateGray}Multi-Agent Technical Report}
+\fancyfoot[C]{\small\color{SlateGray}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Caption Styling
+\captionsetup{font=small,labelfont={bf,color=NavyBlue},margin=8pt}
+
+% Custom Highlight Box
+\newtcolorbox{insightbox}[1][]{
+  enhanced,
+  colback=LightBg,
+  colframe=TealColor,
+  boxrule=0.8pt,
+  leftrule=3.5pt,
+  arc=2.5pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\bfseries\color{NavyBlue},
+  coltitle=NavyBlue,
+  attach title to upper={:\quad},
+  #1
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{topsep=2pt,itemsep=2pt,leftmargin=1.4em}
+\setlist[enumerate]{topsep=2pt,itemsep=2pt,leftmargin=1.5em}
+
+\begin{document}
+\sloppy
+
+% ============================================================
+% TITLE PAGE
+% ============================================================
+\pagenumbering{roman}
+\begin{titlepage}
+    \centering
+    \vspace*{0.1cm}
+    {\scshape\normalsize\color{TealColor}\textbf{Data Mining \& Multi-Agent Machine Learning --- Project 7}\par}
+    \vspace{0.25cm}
+    \rule{\linewidth}{1.4pt}\\[0.3cm]
+    {\LARGE\bfseries\color{NavyBlue} Decentralized Automobile Insurance\\Fraud Detection System\par}
+    \vspace{0.2cm}
+    {\normalsize\color{SlateGray} Multimodal Claim Auditing via CNN Transfer Learning, Transformer NLP,\\Leak-Free Out-of-Fold Tabular Scoring, and Cost-Sensitive Meta-Classification\par}
+    \vspace{0.25cm}
+    \rule{\linewidth}{1.4pt}\\[0.45cm]
+
+    \begin{tcolorbox}[colback=LightBg,colframe=NavyBlue,boxrule=0.9pt,arc=3pt,width=0.96\linewidth,top=5pt,bottom=5pt]
+        \centering\small
+        {\normalsize\bfseries\color{NavyBlue} Team Contributions \& Module Ownership}\\[0.2cm]
+        \renewcommand{\arraystretch}{1.22}
+        \begin{tabularx}{\linewidth}{l l Y}
+            \toprule
+            \textbf{Module} & \textbf{Author} & \textbf{Primary Engineering Scope} \\
+            \midrule
+            \textbf{Part A} & \textbf{Bengriche Abdellah} & \textbf{Vision Agent:} Leak-free 70/30 image pool split, ResNet50 vs.\ 4-Fold EfficientNet-V2-S transfer learning, Flip TTA, Grad-CAM explainability, and held-out batch inference. \\
+            \textbf{Part B} & \textbf{Oudjidane Melyssa} & \textbf{Text Agent:} Narrative synthesis ($30\text{k}$ claims), TF-IDF + Multinomial Naive Bayes, SMOTE imbalance study, two-phase DistilBERT fine-tuning, and attention cues. \\
+            \textbf{Part C} & \textbf{Brahmia Islam} & \textbf{Tabular \& Decision Agents:} Leakage-free claim-photo linking, 5-fold OOF Tabular RF, CV-tuned 500-tree Decision RF, 5:1 cost thresholding, TreeSHAP, Coordinator, and Streamlit UI. \\
+            \bottomrule
+        \end{tabularx}
+    \end{tcolorbox}
+
+    \vspace{0.3cm}
+
+    \begin{tcolorbox}[colback=white,colframe=TealColor,boxrule=0.8pt,arc=3pt,width=0.96\linewidth,top=5pt,bottom=5pt,title={\centering Executive Summary \& Headline Results}]
+        \small
+        Automobile insurance claims inherently span three heterogeneous modalities: collision photographs, written incident descriptions, and structured policy/claim records. Monolithic fraud models struggle when modalities are missing or weakly aligned and rarely offer human-verifiable explanations. We design and implement a \textbf{strictly decentralized multi-agent architecture} in which three independent specialist agents communicate exclusively via a standardized \texttt{AgentMessage} JSON contract before a cost-sensitive \textbf{Decision Agent} recommends either \texttt{validate} (fast-track payout) or \texttt{audit} (human investigation):
+        \begin{itemize}
+            \item \textbf{Vision Agent (Part A):} Champion \texttt{ResNet50} achieves \textbf{71.51\% test accuracy} (\textbf{0.7115 Macro F1}) with \textbf{0.0\% extreme false positives} (\texttt{minor} $\to$ \texttt{severe}) and damage-localized \textbf{Grad-CAM} heatmaps.
+            \item \textbf{Text Agent (Part B):} Fine-tuned \texttt{DistilBERT} outperforms TF-IDF + Naive Bayes + SMOTE across all five metrics on $4{,}500$ test claims (\textbf{+41\% relative F1}, \textbf{0.712 ROC-AUC}) and reaches \textbf{81.33\% accuracy / 0.6500 F1 / 0.7792 ROC-AUC} after Phase-2 adaptation onto team claims.
+            \item \textbf{Tabular \& Decision Agents (Part C):} Enforcing five strict anti-leakage invariants across shared 5-fold out-of-fold splits, our CV-tuned 500-tree \texttt{DecisionAgent} achieves \textbf{0.6565 mean CV PR-AUC} and captures \textbf{89.19\% of validation frauds (33/37)} under a \textbf{5:1 FN:FP cost policy} ($\tau^* = 0.13$), backed by per-claim \textbf{TreeSHAP} attributions and an interactive \textbf{Streamlit} audit dashboard.
+        \end{itemize}
+    \end{tcolorbox}
+
+    \vfill
+    {\small\color{SlateGray}
+    \textbf{Repository:} \url{https://github.com/abdo0412/decentralized-insurance-fraud-detection} \quad|\quad \textbf{November 2026}\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+\pagenumbering{arabic}
+
+\input{sections/01_architecture}
+\input{sections/02_part_a_vision}
+\input{sections/03_part_b_text}
+\input{sections/04_part_c_decision}
+\input{sections/05_integration_conclusion}
+
+\end{document}

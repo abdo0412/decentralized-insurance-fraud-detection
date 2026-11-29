@@ -1,0 +1,41 @@
+\section{Introduction \& Decentralized System Architecture}
+
+\subsection{Problem Motivation: Multimodal Insurance Claim Fraud}
+Property and casualty insurers lose billions of dollars annually to fraudulent or exaggerated automobile collision claims. A single fraudulent filing rarely betrays itself in one data column alone; instead, fraud emerges as \emph{cross-modal inconsistency}:
+\begin{enumerate}
+    \item \textbf{Visual Exaggeration:} A claimant declares a \emph{Total Loss} or \emph{Major Damage} payout of \$38,500 while uploading a photograph depicting only a superficial bumper scratch (\texttt{minor} physical severity).
+    \item \textbf{Narrative Red Flags:} Written incident descriptions omit verifiable specifics (missing street names, no witnesses, no on-site police report) while pressuring adjusters for immediate payout.
+    \item \textbf{Actuarial Metadata Anomalies:} Newly bound policies (\texttt{months\_as\_customer} $< 6$), zero witnesses, unverified property damage, and disproportionate vehicle/injury sub-claims elevate baseline risk.
+\end{enumerate}
+
+Traditional centralized pipelines concatenate raw image embeddings, text vectors, and tabular columns into a single black-box network. That monolithic design introduces three operational failure modes: (i) missing or delayed modalities break inference, (ii) retraining one modality invalidates the entire pipeline, and (iii) human special-investigation units (SIUs) cannot tell \emph{which} modality triggered an audit alert.
+
+\subsection{Decentralized Multi-Agent Design \& Concurrency}
+In our system, \textbf{decentralization} enforces strict separation of concerns at both the data and model levels. Each specialist agent---\texttt{VisionAgent} (Part A), \texttt{TextAgent} (Part B), and \texttt{TabularAgent} (Part C)---encapsulates its own preprocessing pipeline, neural or tree weights, explainability routine, and deterministic fallback, sharing \emph{zero internal state} (hidden activations, tree splits, or token embeddings) with peers.
+
+At runtime, \texttt{ClaimCoordinator} (\texttt{orchestrator/coordinator.py}) dispatches an incoming claim concurrently across all three specialists using \texttt{ThreadPoolExecutor(max\_workers=3)}, collects their standardized JSON envelopes, and forwards them alongside structured claim fields to \texttt{DecisionAgent} (\texttt{agents/decision\_agent.py}), as illustrated in Figure~\ref{fig:architecture}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\linewidth]{system_architecture.png}
+    \caption{Decentralized multi-agent fraud detection architecture implemented across \texttt{agents/} and \texttt{orchestrator/coordinator.py}. Specialist agents execute in parallel and communicate strictly via the \texttt{AgentMessage} JSON contract.}
+    \label{fig:architecture}
+\end{figure}
+
+\subsection{Standardized \texttt{AgentMessage} Contract \& Cross-Agent Mismatch Signal}
+Every agent inherits from \texttt{BaseAgent} (\texttt{agents/base.py}) and returns an immutable \texttt{AgentMessage} dataclass serialized to JSON with exactly five top-level fields:
+\begin{itemize}
+    \item \texttt{claim\_id} (\texttt{str}): Unique claim identifier preserving 1-to-1 cross-agent alignment.
+    \item \texttt{agent} (\texttt{str}): Canonical sender identifier $\in \{\texttt{"vision"}, \texttt{"text"}, \texttt{"tabular"}, \texttt{"decision"}\}$.
+    \item \texttt{output} (\texttt{dict}): Modality-specific payload (e.g., class probabilities, \texttt{suspicion\_score}, \texttt{risk\_score}, or final \texttt{decision} + \texttt{top\_factors} + plain-English \texttt{reason}).
+    \item \texttt{confidence} (\texttt{float} $\in [0, 1]$): Calibrated certainty of the predicted class or decision.
+    \item \texttt{model\_version} (\texttt{str}): Provenance tag (e.g., \texttt{"resnet50-v1"}, \texttt{"distilbert-insurance-fraud-adapted-v1"}, \texttt{"rf-tabular-v1"}, \texttt{"rf-decision-cv-v1"}) enabling automatic fallback detection in the UI.
+\end{itemize}
+
+To bridge the Vision Agent's 3-class damage predictions with the structured claim's declared \texttt{incident\_severity}, \texttt{compute\_severity\_mismatch()} normalizes raw policy strings onto ordinal severity ranks $r \in \{0, 1, 2\}$ (\texttt{Trivial Damage} $\to 0$, \texttt{Minor Damage} $\to 0$, \texttt{Major Damage} $\to 1$, \texttt{Total Loss} $\to 2$) corresponding to $\{\texttt{minor}, \texttt{moderate}, \texttt{severe}\}$ and computes three cross-modal features:
+\begin{align}
+    \Delta_{\text{disc}} &= r_{\text{declared}} - \arg\max_{c \in \{0,1,2\}} P_{\text{vision}}(c), \label{eq:gap_disc}\\
+    \Delta_{\text{cont}} &= r_{\text{declared}} - \sum_{c \in \{0,1,2\}} c \cdot P_{\text{vision}}(c) = r_{\text{declared}} - \mathbb{E}[r_{\text{photo}}], \label{eq:gap_cont}\\
+    g_{\text{pos}} &= \frac{\max(0,\; \Delta_{\text{cont}})}{2} \in [0, 1]. \label{eq:gap_pos}
+\end{align}
+Positive values ($\Delta_{\text{cont}} > 0$) quantify how strongly the claimant's declared severity exaggerates the physical damage visible in the collision photograph while preserving full CNN probability uncertainty.

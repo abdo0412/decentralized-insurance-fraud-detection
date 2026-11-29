@@ -1,0 +1,100 @@
+\section{Part B: Text Agent --- Classical NLP, SMOTE \& DistilBERT}
+{\small\textbf{Module Author:} Oudjidane Melyssa \hfill \textbf{Deployed Checkpoint:} \texttt{distilbert\_insurance\_fraud\_adapted}}\par
+
+\subsection{Phase-1 Dataset Construction, Imbalance \& Splitting ($N = 30{,}000$)}
+The Text Agent analyzes written claim descriptions to produce a continuous fraud \texttt{suspicion\_score} $\in [0, 1]$, a binary label (\texttt{normal} vs.\ \texttt{suspicious}), and token-level explainability cues. Development proceeded in two phases: (i) broad NLP benchmarking and representation learning on a large corpus of \textbf{30,000 insurance claims} (\texttt{notebooks/text/01..05}), followed by (ii) domain adaptation onto the shared 1,000-claim team benchmark (\texttt{notebooks/text/06}).
+
+Because public insurance datasets store incident attributes in tabular columns rather than raw free-text adjuster notes, relevant policy, insured, incident, collision, authority, witness, injury, and claim-amount attributes (24 source columns) were deterministically synthesized into coherent English paragraphs (\texttt{claim\_narrative} / \texttt{claim\_text\_enriched}), e.g.:
+\begin{quote}
+\small\itshape ``The insured person is 47 years old and is female. The incident involved a vehicle collision. The incident severity was major. There were two vehicles involved and one witness. The total claim amount was 39800.''
+\end{quote}
+Rigorous quality checks verified zero missing strings, zero duplicate rows, and strict integer binary targets (\texttt{fraud\_label} $\in \{0, 1\}$ mapped from \texttt{N}/\texttt{Y}). Exploratory analysis revealed pronounced class imbalance: \textbf{26,560 legitimate claims (88.53\%)} vs.\ \textbf{3,440 fraudulent claims (11.47\%)}, a \textbf{7.72:1} majority-to-minority ratio where naive accuracy ($\sim 88.5\%$) is misleading and Fraud F1 / PR-AUC must govern model selection. Stratified splitting (\texttt{70\% / 15\% / 15\%}) yielded \textbf{21,000 train}, \textbf{4,500 validation}, and \textbf{4,500 held-out test} narratives.
+
+\subsection{Baseline 1 \& 2: TF-IDF + Multinomial Naive Bayes (With vs.\ Without SMOTE)}
+Our classical baseline vectorizes narratives via \textbf{TF-IDF} combined with \textbf{Multinomial Naive Bayes}, sweeping Laplace/Lidstone smoothing $\alpha \in \{0.01, 0.1, 0.5, 1, 2, 5\}$ on validation ($N=4{,}500$):
+\begin{itemize}
+    \item \textbf{Experiment 1 (Without Class Balancing):} Due to the 7.72:1 prior skew, uncalibrated Multinomial NB collapsed onto the legitimate class: for $\alpha \in \{0.5, 1, 2, 5\}$, validation Fraud F1 equaled \textbf{0.0000}, while $\alpha=0.01$ and $\alpha=0.1$ achieved only $0.0075$ and $0.0038$ F1 (peak PR-AUC $= 0.1627$).
+    \item \textbf{Experiment 2 (Train-Only SMOTE):} Applying \textbf{SMOTE} strictly to the TF-IDF training matrix balanced class counts from $(18{,}592 \text{ honest},\; 2{,}408 \text{ fraud})$ to $(18{,}592,\; 18{,}592)$ ($37{,}184$ training vectors) while leaving the validation distribution untouched. Table~\ref{tab:nb_smote} shows that SMOTE dramatically restored fraud sensitivity: $\alpha=5$ achieved \textbf{0.7674 validation recall} and \textbf{0.1959 PR-AUC} (selected as the NB champion to minimize missed frauds), though precision remained low ($\sim 0.145\text{--}0.148$) because bag-of-words frequencies ignore word order and contextual negation.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Validation performance of TF-IDF + Multinomial Naive Bayes across $\alpha$ before and after train-only SMOTE ($N=4{,}500$).}
+\label{tab:nb_smote}
+\renewcommand{\arraystretch}{1.18}
+\small
+\begin{tabular}{c | c c | c c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+ & \multicolumn{2}{c|}{\textbf{Without SMOTE}} & \multicolumn{5}{c}{\textbf{With Train-Only SMOTE ($18{,}592 : 18{,}592$)}} \\
+\rowcolor{TableHeaderBg}
+\textbf{$\alpha$} & \textbf{Fraud F1} & \textbf{PR-AUC} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{Fraud F1} & \textbf{PR-AUC} \\
+\midrule
+0.01 & \textbf{0.0075} & 0.1537 & \textbf{0.5316} & 0.1456 & 0.6337 & 0.2368 & 0.1585 \\
+0.10 & 0.0038 & \textbf{0.1627} & 0.5309 & 0.1454 & 0.6337 & 0.2365 & 0.1603 \\
+0.50 & 0.0000 & 0.1395 & 0.5249 & 0.1471 & 0.6550 & 0.2402 & 0.1685 \\
+1.00 & 0.0000 & 0.1402 & 0.5136 & 0.1466 & 0.6725 & \textbf{0.2454} & 0.1780 \\
+2.00 & 0.0000 & 0.1418 & 0.4958 & \textbf{0.1481} & 0.7151 & 0.2407 & 0.1868 \\
+\textbf{5.00} & 0.0000 & 0.1398 & 0.4560 & 0.1454 & \textbf{0.7674} & 0.2444 & \textbf{0.1959} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deep Contextual Upgrade: Fine-Tuning DistilBERT \& Threshold Optimization}
+To capture contextual token interactions beyond bag-of-words counts, we fine-tuned \texttt{distilbert-base-uncased} using WordPiece tokenization (\texttt{max\_length = 128}, attention masks, \texttt{batch\_size = 16}, learning rate $2\times 10^{-5}$, weight decay $0.01$, class-weighted cross-entropy loss, max 5 epochs with early stopping \texttt{patience = 2}). Training stopped after Epoch 3; \texttt{checkpoint-1313} (Epoch 1: Train Loss $0.658$, Val Loss $0.700$, Val Precision $0.249$, Val Recall $0.539$, \textbf{Val F1 $0.340$}, ROC-AUC $0.683$, PR-AUC $0.251$) achieved the highest validation F1 and was retained.
+
+Sweeping classification cutoffs on validation confirmed $\tau = 0.44$ as the F1-optimal operating point (Val Precision $0.243$, Recall $0.576$, F1 $0.342$), whereas aggressive cutoffs ($\tau = 0.12$ for $76.9\%$ recall; $\tau = 0.01$ for $100\%$ recall) degraded precision to $14.7\%$ and $11.5\%$. Evaluating \texttt{checkpoint-1313} once on the untouched 4,500-claim test split yielded \textbf{Accuracy $= 0.7367$}, \textbf{Precision $= 0.2479$}, \textbf{Recall $= 0.6376$}, \textbf{F1 $= 0.3570$}, \textbf{ROC-AUC $= 0.7120$}, \textbf{PR-AUC $= 0.2676$} ($2.3\times$ the $11.5\%$ random baseline), and \textbf{MCC $= 0.2705$}, with confusion matrix $\text{TN}=2{,}986$, $\text{FP}=998$, $\text{FN}=187$, and $\text{TP}=329$ ($329/516$ frauds caught). As shown in Table~\ref{tab:text_test_comp} and Figure~\ref{fig:distilbert_curves}, DistilBERT beat TF-IDF + NB + SMOTE across every metric (\textbf{+41.1\% relative F1}).
+
+\begin{table}[H]
+\centering
+\caption{Head-to-head Phase-1 test-set comparison ($N=4{,}500$) and Phase-2 sequential fine-tuning trajectory on Part C's 150-claim validation split.}
+\label{tab:text_test_comp}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabularx}{\linewidth}{Y c c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Model / Evaluation Stage} & \textbf{Precision} & \textbf{Recall} & \textbf{Fraud F1} & \textbf{ROC-AUC} & \textbf{PR-AUC / Acc} \\
+\midrule
+\multicolumn{6}{l}{\emph{Phase 1 --- Held-Out External Test Set ($N = 4{,}500$, 11.47\% Fraud)}} \\
+TF-IDF + Multinomial NB + SMOTE ($\alpha=5$) & 0.1930 & 0.3660 & 0.2530 & 0.6570 & 0.1880 (PR-AUC) \\
+\textbf{Fine-Tuned DistilBERT (\texttt{checkpoint-1313}, $\tau=0.44$)} & \textbf{0.2479} & \textbf{0.6376} & \textbf{0.3570} & \textbf{0.7120} & \textbf{0.2676} (PR-AUC) \\
+\midrule
+\multicolumn{6}{l}{\emph{Phase 2 --- Domain Adaptation onto Team Claims Validation Split ($N = 150$, 24.67\% Fraud)}} \\
+Unadapted \texttt{checkpoint-1313} (Zero-Shot Transfer, $\tau=0.46$) & 0.1700 & 0.1900 & 0.1800 & --- & 0.5700 (Acc) \\
+Phase-2 Fine-Tuning --- Epoch 1 ($w_0=0.664, w_1=2.023$) & 0.2470 & \textbf{1.0000} & 0.3960 & --- & 0.2470 (Acc) \\
+Phase-2 Fine-Tuning --- Epoch 2 & 0.4060 & 0.7570 & 0.5280 & --- & 0.6670 (Acc) \\
+Phase-2 Fine-Tuning --- Epoch 3 & 0.5090 & 0.7300 & 0.6000 & --- & 0.7600 (Acc) \\
+\textbf{Phase-2 Adapted Champion (Epoch 4, $\tau=0.46$)} & \textbf{0.6047} & 0.7027 & \textbf{0.6500} & \textbf{0.7792} & \textbf{0.8133} (Acc) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{text/distilbert/distilbert_roc_curve_test.png}
+        \caption{Phase-1 DistilBERT Test ROC Curve ($\text{AUC}=0.712$)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{text/distilbert/distilbert_confusion_matrix_test.png}
+        \caption{Phase-1 DistilBERT Test Confusion Matrix ($N=4{,}500$)}
+    \end{subfigure}
+    \caption{Phase-1 DistilBERT discrimination and confusion matrix on the 4,500-claim test set.}
+    \label{fig:distilbert_curves}
+\end{figure}
+
+\subsection{Phase-2 Domain Shift Diagnosis \& Sequential Adaptation for Integration}
+When integrating with Part C's 1,000-claim dataset (\texttt{claims\_train.csv}: 700 rows across 5 shared folds; \texttt{claims\_validation.csv}: 150 rows, 42 columns, $24.7\%$ fraud), applying \texttt{checkpoint-1313} without adaptation suffered severe \textbf{domain shift} (F1 dropped to $0.18$, accuracy to $0.57$) due to shifted fraud base rates ($11.47\% \to 24.70\%$) and schema differences (e.g., \texttt{age} replacing \texttt{insured\_age}, distinct policy/incident fields).
+
+Rather than discarding pretrained representations, we adapted the narrative generator to Part C's 42-column schema (preserving \texttt{claim\_id} and fold assignments) and performed a \textbf{4-epoch sequential fine-tuning} initialized from \texttt{checkpoint-1313} using balanced class weights ($w_0 = 0.664$, $w_1 = 2.023$). As shown in Table~\ref{tab:text_test_comp} and Figure~\ref{fig:text_adapt}, validation loss dropped monotonically from $0.702$ to $0.521$, lifting \textbf{Fraud F1 from 0.180 to 0.650}, \textbf{Precision from 0.170 to 0.605}, \textbf{Recall from 0.190 to 0.703}, \textbf{Accuracy from 57.0\% to 81.3\%}, \textbf{PR-AUC to 0.5876}, and \textbf{ROC-AUC to 0.7792} ($\text{TN}=96, \text{FP}=17, \text{FN}=11, \text{TP}=26$ at $\tau=0.46$). Standardized 8-column handoff tables (\texttt{text\_agent\_train\_predictions.csv} and \texttt{text\_agent\_validation\_predictions.csv}) and layer/head-averaged self-attention token weights (\texttt{TextAgent.explain()}) were wired into \texttt{agents/text\_agent.py}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\linewidth]{text/part_b_adaptation_comparison.png}
+    \caption{Left: Phase-1 benchmark showing DistilBERT outperforming TF-IDF + NB + SMOTE across all metrics. Right: Phase-2 sequential adaptation overcoming cross-dataset domain shift on the 150-claim validation split.}
+    \label{fig:text_adapt}
+\end{figure}

@@ -1,0 +1,107 @@
+\section{Part A: Vision Agent --- CNN Transfer Learning \& Grad-CAM}
+{\small\textbf{Module Author:} Bengriche Abdellah \hfill \textbf{Champion Checkpoint:} \texttt{models/vision\_resnet50\_v1.pt}}\par
+
+\subsection{Dataset Preparation \& Leak-Free Two-Pool Split}
+To train the Vision Agent while strictly preventing any visual memorization from leaking into the downstream Decision Agent, we curated \textbf{1,631 verified collision photographs} from the Kaggle \emph{Car Damage Severity Dataset} (\texttt{data3a}) spanning three canonical classes: \texttt{minor}, \texttt{moderate}, and \texttt{severe}.
+
+Before any neural training took place, \texttt{scripts/prepare\_vision\_data.py} partitioned the 1,631 images via stratified sampling (\texttt{seed=42}) into two completely disjoint pools:
+\begin{enumerate}
+    \item \textbf{Held-Out Claims Pool (30\% --- 490 images):} Comprising \texttt{160 minor}, \texttt{162 moderate}, and \texttt{168 severe} photographs (\texttt{data/processed/held\_out\_images.csv}). Neither CNN architecture ever trained, validated, or tuned hyperparameters on these images. They were reserved exclusively for Part C to attach to structured claims, guaranteeing realistic out-of-sample vision probabilities.
+    \item \textbf{CNN Development Pool (70\% --- 1,141 images):} Further stratified into \textbf{Train} (798 images, 70\%), \textbf{Validation} (171 images, 15\%, used for LR scheduling and Macro-F1 checkpoint selection), and an untouched \textbf{Test} split (172 images, 15\%, evaluated once for standalone reporting).
+\end{enumerate}
+
+\subsection{Compared CNN Architectures \& Two-Stage Transfer Learning}
+We implemented and benchmarked two ImageNet-pretrained convolutional pipelines in \texttt{agents/vision\_agent.py} and \texttt{scripts/train\_vision\_cnn.py}:
+
+\begin{itemize}
+    \item \textbf{Architecture 1 --- ResNet50 (\texttt{resnet50-v1}, $224\times 224$, Selected Champion):}
+    Initialized with \texttt{ResNet50\_Weights.IMAGENET1K\_V2}, replacing the 1,000-way classification head with $\texttt{Dropout}(p=0.3) \to \texttt{Linear}(2048, 3)$. Training proceeded in two stages:
+    \begin{itemize}
+        \item \emph{Stage 1 (Head Warmup --- 5 epochs):} All convolutional residual blocks frozen ($\texttt{requires\_grad=False}$); classification head optimized via \texttt{AdamW} ($\text{lr}=10^{-3}$, weight decay $10^{-4}$) under inverse-frequency class-weighted cross-entropy to prevent initial gradient shock from corrupting pretrained spatial filters.
+        \item \emph{Stage 2 (Deep Fine-Tuning --- 12 epochs):} Unfroze higher-level residual stages (\texttt{layer2}, \texttt{layer3}, \texttt{layer4}) with discriminative learning rates ($0.25\times$, $1.0\times$, and $2.5\times$ base $\text{lr}=10^{-4}$) and \texttt{CosineAnnealingLR} decay.
+    \end{itemize}
+    \item \textbf{Architecture 2 --- 4-Fold EfficientNet-V2-S Ensemble (\texttt{efficientnet\_v2\_s-4fold-tta-v2}, $288\times 288$):}
+    Initialized with \texttt{IMAGENET1K\_V1} weights at $288\times 288$ aspect-preserving resolution across 4 deduplicated stratified folds ($1{,}211$ CV images). Trained with \texttt{RandAugment(2, 7)}, \texttt{RandomErasing}, \texttt{Mixup} ($\alpha=0.2$), Label Smoothing ($\varepsilon=0.08$), final clean cooldown epochs, and evaluated with Horizontal-Flip Test-Time Augmentation (TTA), averaging $4 \times 2 = 8$ forward passes per image.
+\end{itemize}
+
+\subsection{Quantitative Comparison \& Confusion Matrix Analysis}
+Tables~\ref{tab:vision_arch} and~\ref{tab:vision_perclass} summarize standalone performance on the untouched test set ($N=172$).
+
+\begin{table}[H]
+\centering
+\caption{Standalone comparison of transfer-learning Vision CNN pipelines on the held-out CNN test split.}
+\label{tab:vision_arch}
+\renewcommand{\arraystretch}{1.22}
+\small
+\begin{tabularx}{\linewidth}{Y c c c c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Architecture} & \textbf{Input} & \textbf{Val F1} & \textbf{Test Acc} & \textbf{Macro F1} & \textbf{Minor F1} & \textbf{Mod.\ F1} & \textbf{Minor$\to$Severe} \\
+\midrule
+\textbf{ResNet50 (Champion)} & $224^2$ & 0.6879 & \textbf{71.51\%} & \textbf{0.7115} & \textbf{0.7899} & \textbf{0.5688} & \textbf{0 / 56 (0.0\%)} \\
+EfficientNet-V2-S (4-Fold+TTA) & $288^2$ & \textbf{0.6939} & 69.28\% & 0.6885 & 0.7458 & 0.5631 & 1 / 54 (1.9\%) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Per-class test performance of the selected champion model (\texttt{resnet50-v1}, $N=172$).}
+\label{tab:vision_perclass}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{l c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Damage Severity Class} & \textbf{Precision} & \textbf{Recall} & \textbf{F1-Score} & \textbf{Test Support} \\
+\midrule
+\textbf{Minor} (\texttt{01-minor}) & 0.7460 & 0.8393 & 0.7899 & 56 \\
+\textbf{Moderate} (\texttt{02-moderate}) & 0.5962 & 0.5439 & 0.5688 & 57 \\
+\textbf{Severe} (\texttt{03-severe}) & 0.7895 & 0.7627 & 0.7759 & 59 \\
+\midrule
+\textbf{Macro Average} & \textbf{0.7106} & \textbf{0.7153} & \textbf{0.7115} & \textbf{172} \\
+\textbf{Weighted Average} & \textbf{0.7113} & \textbf{0.7151} & \textbf{0.7118} & \textbf{172} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{vision_confusion_matrix.png}
+        \caption{ResNet50 Champion ($71.51\%$ Acc, $0$ Minor$\to$Severe)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{vision_confusion_matrix_effnetv2.png}
+        \caption{4-Fold EfficientNet-V2-S + Flip TTA ($69.28\%$ Acc)}
+    \end{subfigure}
+    \caption{Test-set confusion matrices comparing both CNN pipelines. Almost all errors occur across adjacent ordinal boundaries (\texttt{minor} $\leftrightarrow$ \texttt{moderate} or \texttt{moderate} $\leftrightarrow$ \texttt{severe}).}
+    \label{fig:vision_cm}
+\end{figure}
+
+\begin{insightbox}[title={Domain Insight --- Why Both Architectures Plateau at $\sim 70\%\text{--}71.5\%$}]
+Inspection of Figure~\ref{fig:vision_cm} reveals three structural properties of the visual task:
+\begin{enumerate}
+    \item \textbf{Zero Extreme False Positives:} \texttt{resnet50-v1} achieves strong F1 on \texttt{minor} ($0.79$) and \texttt{severe} ($0.78$), misclassifying \textbf{0 out of 56 \texttt{minor} photos as \texttt{severe}} and only 2 out of 59 \texttt{severe} wrecks as \texttt{minor}.
+    \item \textbf{Aleatoric Boundary Ambiguity on \texttt{moderate}:} Out of 49 total ResNet50 test errors, \textbf{47 (95.9\%)} are single-step neighbor confusions involving \texttt{moderate}. Because Kaggle \texttt{data3a} images are uncalibrated web thumbnails (median size $\approx 275 \times 180$ px) without camera-distance metadata, a wide bumper scrape (\texttt{minor}) vs.\ a shallow fender dent (\texttt{moderate}) is intrinsically ambiguous even to human annotators.
+    \item \textbf{Optimal Fit for Fraud Detection:} Because insurance fraud exaggeration hinges on claimants declaring \emph{Total Loss} (\texttt{severe}) while submitting a \texttt{minor} scratch photo, a 0\% \texttt{minor}$\to$\texttt{severe} error rate makes \texttt{resnet50-v1} an exceptionally clean signal for $\Delta_{\text{cont}}$.
+\end{enumerate}
+\end{insightbox}
+
+\subsection{Visual Explainability via Grad-CAM \& Held-Out Handoff}
+To give human auditors spatial evidence for every severity prediction, we implemented Gradient-weighted Class Activation Mapping (\textbf{Grad-CAM}) in \texttt{explain/gradcam.py} targeting the final convolutional block (\texttt{model.layer4[-1]} for ResNet50; \texttt{model.features[-1]} for EfficientNet/MobileNet). For predicted class $c$ and feature map channels $A^k \in \mathbb{R}^{H' \times W'}$:
+\begin{equation}
+    \alpha_k^c = \frac{1}{H' W'} \sum_{i=1}^{H'} \sum_{j=1}^{W'} \frac{\partial y^c}{\partial A_{ij}^k}, \qquad
+    L_{\text{Grad-CAM}}^c = \text{ReLU}\!\left(\sum_k \alpha_k^c A^k\right),
+\end{equation}
+upsampled bilinearly and blended ($\alpha=0.45$) onto the RGB image. Tensor-cloning forward hooks avoid inplace \texttt{ReLU}/\texttt{SiLU} autograd conflicts. Figure~\ref{fig:gradcam} confirms that activations localize tightly onto crumpled hoods, detached bumpers, crushed doors, and burned frames rather than asphalt or background foliage. Finally, \texttt{scripts/predict\_held\_out.py} scored all 490 held-out photos into \texttt{data/processed/vision\_predictions.csv} for Part C.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{vision_gradcam_examples.png}
+    \caption{Grad-CAM explainability overlays from \texttt{resnet50-v1} on unseen test collision photos, confirming spatial focus on physical vehicle deformation.}
+    \label{fig:gradcam}
+\end{figure}

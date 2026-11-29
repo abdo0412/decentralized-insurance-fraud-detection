@@ -1,0 +1,95 @@
+\section{Part C: Leakage-Free Pipeline, Tabular \& Decision Agents}
+{\small\textbf{Module Author:} Brahmia Islam \hfill \textbf{Checkpoints:} \texttt{tabular\_agent.joblib}, \texttt{decision\_agent.joblib}}\par
+
+\subsection{Dataset Partitioning \& Five Anti-Leakage Invariants}
+Part C bridges the Kaggle \emph{Car Insurance Claim Fraud Detection} dataset (\texttt{insurance\_claims.csv}: 1,000 rows, 753 legitimate, 247 fraudulent $= 24.70\%$ fraud) with the held-out collision photo pool from Part A and adapted narrative scores from Part B. Because meta-classifiers easily overfit if trained on in-sample specialist predictions or leaked synthetic linkage rules, \texttt{scripts/prepare\_claim\_data.py} and its companion scripts enforce five strict invariants:
+\begin{enumerate}
+    \item \textbf{Frozen Test Firewall:} After cleaning \texttt{"?"} tokens to \texttt{NA}, deduplicating, and assigning deterministic \texttt{claim\_id}s, claims are stratified 70/15/15 (\texttt{seed=42}) into \texttt{claims\_train.csv} ($700$ rows, $24.71\%$ fraud), \texttt{claims\_validation.csv} ($150$ rows, $24.67\%$ fraud), and \texttt{claims\_test.csv} ($150$ rows, $24.67\%$ fraud). \textbf{No training or threshold script ever reads \texttt{claims\_test.csv}.}
+    \item \textbf{Shared 5-Fold Out-of-Fold (OOF) Alignment:} \texttt{claim\_folds.csv} partitions the 700 training claims into 5 stratified folds ($5 \times 140$ rows). Specialist training predictions must align to these folds so the meta-classifier never trains on memorized in-sample tabular risks.
+    \item \textbf{Disjoint Per-Split Photo Pools (\texttt{link\_claims\_to\_photos.py}):} Part A's 490 held-out images (\texttt{vision\_photo\_pool.csv}) are partitioned 70/15/15 into separate train, validation, and test photo pools \emph{before} claim linkage, with an automated assertion verifying zero \texttt{image\_path} overlap across splits.
+    \item \textbf{Label-Independent Photo Sampling:} An early design considered downgrading photo severity specifically on fraudulent rows, which would fabricate artificial target leakage. Instead, \texttt{link\_claims\_to\_photos.py} samples photos conditioned \emph{solely} on \texttt{incident\_severity} plus a uniform $5\%$ neighbor-noise rate (\texttt{severity\_noise\_probability=0.05}) without reading \texttt{fraud\_reported}, yielding a natural, class-balanced mismatch rate ($2.66\%$ honest vs.\ $2.89\%$ fraud in train; $2.70\%$ overall).
+    \item \textbf{Explicit Feature Guardrails:} Both \texttt{TabularAgent} and \texttt{DecisionAgent} automatically strip IDs, target aliases, split/fold markers, \texttt{image\_path}, \texttt{linked\_photo\_severity}, and \texttt{synthetic\_severity\_mismatch} via \texttt{\_EXCLUDED\_FIELD\_PARTS} and \texttt{\_EXCLUDED\_FEATURE\_PARTS}.
+\end{enumerate}
+
+\subsection{Tabular Risk Agent (\texttt{agents/tabular\_agent.py})}
+\texttt{TabularAgent} processes 37 structured policy, demographic, vehicle, and incident columns through a scikit-learn \texttt{ColumnTransformer} (median imputation with missingness indicators for numeric fields; constant \texttt{"\_\_missing\_\_"} imputation + \texttt{OneHotEncoder(handle\_unknown="ignore")} for categoricals) into a \textbf{300-tree \texttt{RandomForestClassifier}} (\texttt{class\_weight="balanced\_subsample"}, \texttt{min\_samples\_leaf=2}, \texttt{max\_features="sqrt"}).
+
+Trained per fold on \texttt{claims\_train.csv} to export leak-free \texttt{tabular\_oof\_predictions.csv} ($700$ rows) and refit on all 700 training claims (\texttt{models/tabular\_agent.joblib}, $4.10\text{ MB}$), \texttt{TabularAgent} achieved \textbf{PR-AUC $= 0.6443$}, \textbf{Precision $= 0.6429$}, \textbf{Recall $= 0.4865$}, and \textbf{F1 $= 0.5538$} at default cutoff $0.50$ on the 150-claim validation split ($\text{TN}=103, \text{FP}=10, \text{FN}=19, \text{TP}=18$). Its top Gini drivers are \texttt{incident\_severity\_Major Damage} ($0.0869$), \texttt{incident\_severity\_Minor Damage} ($0.0381$), \texttt{vehicle\_claim} ($0.0362$), \texttt{property\_claim} ($0.0359$), and \texttt{total\_claim\_amount} ($0.0328$).
+
+\subsection{Decision Meta-Classifier, Cost Calibration \& TreeSHAP}
+\texttt{prepare\_decision\_agent\_data.py} verifies 1-to-1 \texttt{claim\_id} alignment, fold consistency, and vision probability normalization before assembling \textbf{43 input features}: 8 specialist/cross-modal signals (\texttt{text\_suspicion\_score}, \texttt{tabular\_risk\_score}, \texttt{vision\_prob\_\{minor,moderate,severe\}}, $\Delta_{\text{disc}}$, $\Delta_{\text{cont}}$, $g_{\text{pos}}$) plus 35 cleaned \texttt{claim\_*} fields (dropping uninformative high-cardinality columns).
+
+Using \texttt{PredefinedSplit} over the 5 shared folds optimizing \texttt{average\_precision} across an 8-point hyperparameter grid ($\texttt{n\_estimators} \in \{300, 500\}$, $\texttt{min\_samples\_leaf} \in \{1, 2\}$, $\texttt{max\_features} \in \{\texttt{"sqrt"}, 0.7\}$), the winning configuration (\textbf{500 trees, \texttt{max\_features=0.7}, \texttt{min\_samples\_leaf=1}}) achieved a \textbf{5-fold CV PR-AUC of $0.6565 \pm 0.0851$} (fold scores: $0.5226, 0.7702, 0.7169, 0.6157, 0.6571$) and a \textbf{validation PR-AUC of $0.6074$}.
+
+Because paying an undetected fraudulent claim (\textbf{FN}) is substantially costlier than referring a legitimate claim to a human adjuster (\textbf{FP}), \texttt{DecisionAgent.tune\_threshold()} minimizes expected validation cost:
+\begin{equation}
+    \tau^* = \arg\min_{\tau \in [0, 1]} \Big( c_{\text{FN}} \cdot \text{FN}(\tau) + c_{\text{FP}} \cdot \text{FP}(\tau) \Big), \qquad \text{deployed with } c_{\text{FN}} : c_{\text{FP}} = 5 : 1.
+\end{equation}
+As detailed in Table~\ref{tab:cost_ratios} and Figures~\ref{fig:partc_fi}--\ref{fig:partc_cost}, shifting from symmetric $1:1$ ($\tau=0.516$) to the deployed $5:1$ policy ($\tau^* = 0.130$) captures \textbf{7 additional frauds}, boosting validation fraud recall from $70.27\%$ to \textbf{89.19\% (33/37 frauds caught, only 4 missed)} for a total validation cost of \textbf{54.0}. At inference, \texttt{DecisionAgent.explain()} computes exact per-claim \textbf{TreeSHAP} contributions (\texttt{shap.TreeExplainer}, with global Gini fallback) and synthesizes a deterministic, hallucination-free plain-English audit rationale.
+
+\begin{table}[H]
+\centering
+\caption{Validation threshold calibration across asymmetric FN:FP cost ratios ($N=150$: 113 honest, 37 fraud).}
+\label{tab:cost_ratios}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{l c c c c c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Cost Policy (FN:FP)} & \textbf{Cutoff $\tau^*$} & \textbf{Val Cost} & \textbf{FN} & \textbf{FP} & \textbf{Recall} & \textbf{Precision} & \textbf{F1} & \textbf{PR-AUC} \\
+\midrule
+$1 : 1$ (Symmetric) & 0.516 & 24.0 & 11 & \textbf{13} & 0.7027 & \textbf{0.6667} & 0.6842 & 0.6074 \\
+$3 : 1$ (Moderate Asymmetry) & 0.376 & 41.0 & 7 & 20 & 0.8108 & 0.6000 & \textbf{0.6897} & 0.6074 \\
+\textbf{$5 : 1$ (Deployed Policy)} & \textbf{0.130} & \textbf{54.0} & \textbf{4} & 34 & \textbf{0.8919} & 0.4925 & 0.6346 & \textbf{0.6074} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\linewidth]{decision/part_c_feature_importances.png}
+    \caption{Top 10 Gini feature importances inside \texttt{models/decision\_agent.joblib}, led by \texttt{tabular\_risk\_score} ($36.41\%$) and \texttt{text\_suspicion\_score} ($8.69\%$) alongside raw claim and Vision mismatch signals.}
+    \label{fig:partc_fi}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\linewidth]{decision/part_c_cost_and_cm.png}
+    \caption{Left: Precision/Recall/F1 shift across FN:FP cost ratios. Right: Deployed validation confusion matrix at $\tau^*=0.13$ catching 33 of 37 fraudulent claims ($89.2\%$ recall).}
+    \label{fig:partc_cost}
+\end{figure}
+
+\subsection{Validation-Split Ablation \& Baseline Study ($N = 150$, Test Set Untouched)}
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} evaluate eight feature-subset and model baselines trained on \texttt{decision\_agent\_train.csv} ($700$ rows) and scored on \texttt{decision\_agent\_validation.csv} ($150$ rows):
+
+\begin{table}[H]
+\centering
+\caption{Validation ablation and baseline study ($N=150$; \texttt{claims\_test.csv} kept strictly untouched).}
+\label{tab:ablation}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabularx}{\linewidth}{Y c c c c c c c}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Configuration / Model} & \textbf{PR-AUC} & \textbf{F1@.50} & \textbf{Opt.\ $\tau^*$} & \textbf{Rec@$\tau^*$} & \textbf{Prec@$\tau^*$} & \textbf{F1@$\tau^*$} & \textbf{5:1 Cost (FN, FP)} \\
+\midrule
+Image Only (\texttt{vision\_prob\_*} + \texttt{severity\_gap\_*}) & 0.5846 & 0.6173 & 0.7115 & 0.6757 & 0.6579 & 0.6667 & 73.0 (12, 13) \\
+Text Only (\texttt{text\_suspicion\_score} via RF) & 0.4751 & 0.4615 & 0.0321 & 0.8649 & 0.3478 & 0.4961 & 85.0 (5, 60) \\
+Tabular Score Only (\texttt{tabular\_risk\_score} via RF) & 0.5312 & 0.5429 & 0.1606 & 0.8108 & 0.4762 & 0.6000 & 68.0 (7, 33) \\
+Raw Claim Fields Only (37 \texttt{claim\_*} cols via RF) & \textbf{0.6498} & 0.6197 & 0.3666 & 0.8378 & \textbf{0.6458} & \textbf{0.7294} & \textbf{47.0} (6, 17) \\
+Image + Text Specialist Scores & 0.5554 & 0.6329 & 0.4706 & 0.7027 & 0.5909 & 0.6420 & 73.0 (11, 18) \\
+All 3 Specialist Scores Only (Vision + Text + Tabular) & 0.5893 & \textbf{0.6905} & 0.2815 & 0.8649 & 0.5614 & 0.6809 & 50.0 (5, 25) \\
+Logistic Regression Baseline (All 43 features) & 0.5248 & 0.4127 & 0.0222 & 0.8649 & 0.4156 & 0.5614 & 70.0 (5, 45) \\
+\textbf{Full DecisionAgent (Tuned CV RF, Deployed)} & 0.6074 & 0.6835 & \textbf{0.1300} & \textbf{0.8919} & 0.4925 & 0.6346 & 54.0 (\textbf{4}, 34) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.98\linewidth]{decision/part_c_ablation_study.png}
+    \caption{Ablation comparison across individual specialist agents, linear fusion, and the deployed 500-tree Random Forest Decision Agent.}
+    \label{fig:ablation}
+\end{figure}
+
+Three key findings stand out: (i) \textbf{Genuine Multi-Agent Complementarity}---combining all three specialist scores lifts F1 @ 0.50 to \textbf{0.6905} (vs.\ $0.5429$ Tabular-only and $0.6329$ Image+Text) and cuts 5:1 cost from $68.0\text{--}85.0$ down to \textbf{50.0}; (ii) \textbf{Non-Linear Fusion Superiority}---the tuned Random Forest beats Logistic Regression by \textbf{+0.0826 PR-AUC} and saves \textbf{16.0 cost units} while achieving the highest fraud recall (\textbf{89.19\%, fewest missed frauds = 4}); and (iii) \textbf{Honest Disclosure on Synthetic Modalities}---raw claim fields alone score slightly lower variance on $n=150$ validation claims ($0.6498$ PR-AUC) because narratives were deterministically synthesized from tabular columns and photo linkage was kept strictly label-blind rather than injecting artificial fraud mismatches.

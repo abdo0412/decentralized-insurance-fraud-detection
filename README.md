@@ -95,8 +95,15 @@ decentralized-insurance-fraud-detection/
 │   ├── prepare_decision_agent_data.py  # Part C: Assemble OOF specialist predictions + mismatch features
 │   └── train_decision_agent.py         # Part C: Fit DecisionAgent & calibrate FN/FP cost threshold
 ├── report/
-│   ├── part_a_vision_section.md        # Detailed Part A report write-up
-│   └── figures/                        # Confusion matrices, Grad-CAM grids, ROC & PR curves
+│   ├── final_report.pdf                # Compiled 17-page English LaTeX technical report
+│   ├── latex_overleaf_source.zip       # One-click Overleaf LaTeX source bundle
+│   ├── latex/                          # Modular LaTeX source (main.tex + sections/01..05)
+│   ├── part_a_vision_section.md        # Standalone Part A markdown write-up
+│   └── figures/                        # 300-DPI confusion matrices, Grad-CAM, ROC/PR & ablation plots
+├── presentation/
+│   ├── fraud_detection_10min.pptx      # 10-slide widescreen PowerPoint deck with speaker notes
+│   ├── speaker_notes_10min.md          # Minute-by-minute 10-min defense script (Abdellah, Melyssa, Islam)
+│   └── felo_slides_links.md            # Online Felo Slides & LiveDoc presentation URLs
 └── tests/
     ├── test_vision_agent.py            # Part A contract & Grad-CAM tests
     ├── test_text_agent.py              # Part B contract, threshold & explainability tests

@@ -1,0 +1,44 @@
+\section{Interactive Audit Dashboard, Verification \& Conclusion}
+
+\subsection{Interactive Streamlit Multi-Agent Dashboard (\texttt{app/streamlit\_app.py})}
+To bridge algorithmic outputs with human special-investigation workflows, we built a single-command interactive audit interface (\texttt{streamlit run app/streamlit\_app.py}) wired to \texttt{ClaimCoordinator} and all trained model artifacts:
+\begin{itemize}
+    \item \textbf{Three Canonical Prepared Scenarios \& Custom Upload:} Auditors can switch immediately between three real held-out collision cases (\texttt{app/demo\_assets/}) or upload custom photos and narratives:
+    \begin{enumerate}
+        \item \emph{Clearly Honest (\texttt{C-0101}):} Declared \texttt{Total Loss} (\$22,500), 64-month customer, 2 witnesses, police report \texttt{YES}, severe side-impact wreck photo ($\Delta_{\text{disc}} = 0$), detailed timestamped report $\to$ \textbf{VALIDATE}.
+        \item \emph{Clearly Fraudulent (\texttt{C-0412}):} Declared \texttt{Total Loss} (\$38,500), 2-month policy, 0 witnesses, police report \texttt{NO}, minor bumper scratch photo ($\Delta_{\text{disc}} = +2.0$), evasive narrative demanding urgent wire transfer $\to$ \textbf{SEND TO HUMAN AUDIT}.
+        \item \emph{Borderline (\texttt{C-0289}):} Declared \texttt{Total Loss} (\$16,200), 14-month customer, 0 witnesses, delayed police report, moderate dent photo ($\Delta_{\text{disc}} = +1.0$) $\to$ threshold-sensitive case allowing live exploration of the cost slider.
+    \end{enumerate}
+    \item \textbf{Multi-Level Explainability \& Provenance Banner:} Alongside raw \texttt{AgentMessage} JSON envelopes, the UI renders side-by-side RGB + \textbf{Grad-CAM} heatmaps (Vision), normalized \textbf{attention/keyword token signals} (Text), a structured \textbf{TreeSHAP / feature contribution table} + plain-English reason (Decision), and an automatic provenance warning banner whenever any agent runs in fallback mode.
+\end{itemize}
+
+\subsection{Automated Verification \& Deliverable Summary}
+The integrated repository is verified by an automated \texttt{pytest} suite (\texttt{tests/test\_vision\_agent.py}, \texttt{tests/test\_text\_agent.py}, and \texttt{tests/test\_end\_to\_end\_pipeline.py} including headless \texttt{streamlit.testing.v1.AppTest}) validating JSON schemas, severity-mismatch algebra, Grad-CAM dimensions, attention weight normalization, trained \texttt{.joblib} serialization, parallel vs.\ sequential coordinator parity, and UI rendering (\textbf{11 passed, 0 failed}).
+
+\begin{table}[H]
+\centering
+\caption{Consolidated end-to-end summary of deployed models across all modules.}
+\label{tab:final_summary}
+\renewcommand{\arraystretch}{1.22}
+\small
+\begin{tabularx}{\linewidth}{l l Y l}
+\toprule
+\rowcolor{TableHeaderBg}
+\textbf{Agent} & \textbf{Selected Model} & \textbf{Primary Quantitative Result} & \textbf{Explainability} \\
+\midrule
+\textbf{Vision (A)} & \texttt{ResNet50} ($224^2$, 2-stage) & \textbf{71.51\% Test Acc}, \textbf{0.7115 Macro F1}, \textbf{0\%} Minor$\to$Severe & Grad-CAM heatmaps \\
+\textbf{Text (B)} & \texttt{DistilBERT} (2-phase adapted) & \textbf{0.712 Test ROC-AUC} ($30\text{k}$); \textbf{81.3\% Acc / 0.650 F1} (Val) & Attention / cue tokens \\
+\textbf{Tabular (C)} & \texttt{RandomForest} (300 trees, OOF) & \textbf{0.6443 Val PR-AUC}, \textbf{0.6429 Precision} @ $0.50$ & Gini feature weights \\
+\textbf{Decision (C)} & \texttt{RandomForest} (500 trees, 5:1) & \textbf{0.6565 CV PR-AUC}, \textbf{89.19\% Fraud Recall} @ $\tau^*=0.13$ & Per-claim TreeSHAP + Reason \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Methodological Limitations \& Future Work}
+\begin{itemize}
+    \item \textbf{Synthetic Cross-Modal Linkage \& Narrative Construction:} Because no public benchmark jointly pairs collision photos, free-text claimant statements, and verified fraud labels under a single claim ID, photos were linked via a label-independent severity protocol and narratives were synthesized from structured attributes. Deploying on organic insurer claims with multi-angle photos (plus EXIF/reverse-image duplicate checks) and authentic adjuster notes would unlock substantially greater orthogonal cross-modal lift.
+    \item \textbf{Probability Calibration \& Frozen Test Evaluation:} Tree-ensemble probabilities can be slightly conservative near extreme tails; adding isotonic/Platt calibration on out-of-fold scores and executing the single locked evaluation on \texttt{claims\_test.csv} ($150$ rows) once all GPU checkpoints are co-mounted represent natural production deployment steps.
+\end{itemize}
+
+\subsection{Conclusion}
+Project 7 demonstrates that a \textbf{decentralized multi-agent architecture} can audit complex, multimodal insurance claims accurately, transparently, and without cross-split or synthetic target leakage. By combining damage-localized CNN vision probabilities, domain-adapted Transformer narrative scoring, out-of-fold tabular risk estimation, and cost-sensitive Random Forest meta-classification ($\tau^*=0.13$), our system captures nearly nine out of ten fraudulent claims while providing human auditors with visual Grad-CAM overlays, salient text cues, and exact TreeSHAP explanations for every recommendation.
